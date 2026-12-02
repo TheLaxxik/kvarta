@@ -2,6 +2,23 @@ import Image from "next/image";
 import MenuTabs from "@/components/MenuTabs";
 import ReservationForm from "@/components/ReservationForm";
 import { Logo, Mark } from "@/components/Logo";
+import { dailyMenuTab, menuTabs } from "@/components/menuTabsData";
+import {
+  addressLines,
+  getAnnouncement,
+  getCurrentDailyMenu,
+  getMenu,
+  getSettings,
+  groupOpeningHours,
+  mapsUrl,
+  phoneHref,
+} from "@/lib/cms";
+
+/** Obsah z CMS sa obnovuje najneskôr po 60 s (= CMS_REVALIDATE v lib/cms). */
+export const revalidate = 60;
+
+/** Neutrálny stav, keď CMS odpovie, ale údaje v ňom chýbajú. */
+const UPDATING = "Informácie práve aktualizujeme.";
 
 const img = (id: string, w = 1200) => `https://images.unsplash.com/${id}?w=${w}&q=75`;
 
@@ -20,20 +37,33 @@ const quarters = [
   { n: "IV", season: "Jeseň", months: "Okt — Dec", text: "Tekvica, huby z Karpát, kačica, slivky a nové víno.", current: true },
 ];
 
-const hours = [
-  ["Pondelok", "Zatvorené"],
-  ["Utorok — Štvrtok", "11:30 — 22:00"],
-  ["Piatok — Sobota", "11:30 — 23:00"],
-  ["Nedeľa", "11:30 — 16:00"],
-];
+export default async function Home() {
+  const [settings, announcement, categories, dailyMenu] = await Promise.all([
+    getSettings(),
+    getAnnouncement(),
+    getMenu(),
+    getCurrentDailyMenu(),
+  ]);
 
-export default function Home() {
+  const phone = settings?.phone?.trim() || null;
+  const email = settings?.email?.trim() || null;
+  const address = addressLines(settings?.address);
+  const map = settings ? mapsUrl(settings) : null;
+  const hours = groupOpeningHours(settings?.openingHours, { daySeparator: " — ", timeSeparator: " — " });
+  const daily = dailyMenuTab(dailyMenu);
+  const tabs = [...(daily ? [daily] : []), ...menuTabs(categories)];
+
   return (
     <>
-      <div className="banner">
-        Jesenné menu IV/2026 platí do 31. decembra.{" "}
-        <a href="#menu">Pozrieť menu</a>
-      </div>
+      {announcement && (
+        <div className="banner">
+          {announcement.title && (
+            <strong style={{ fontWeight: 400, color: "var(--ink)" }}>{announcement.title}</strong>
+          )}
+          {announcement.title && announcement.text && " — "}
+          {announcement.text}
+        </div>
+      )}
 
       <header className="nav">
         <div className="wrap nav-inner">
@@ -49,7 +79,7 @@ export default function Home() {
             </ul>
           </nav>
           <div className="nav-cta">
-            <a className="btn btn-ghost" href="tel:+421902123456">+421 902 123 456</a>
+            {phone && <a className="btn btn-ghost" href={phoneHref(phone)}>{phone}</a>}
             <a className="btn btn-primary" href="#rezervacia">Rezervovať stôl</a>
           </div>
         </div>
@@ -61,7 +91,7 @@ export default function Home() {
           <div className="wrap">
             <div className="hero-meta">
               <span className="label">Sezónna kuchyňa</span>
-              <span className="label">Panská 14 · Staré Mesto</span>
+              {address.length > 0 && <span className="label">{address.join(" · ")}</span>}
             </div>
             <div className="hero-grid">
               <h1 className="display-lg">Štyri ročné obdobia. Štyri jedálne lístky.</h1>
@@ -141,7 +171,11 @@ export default function Home() {
                 alebo štvorchodové degustačné menu za 49 €.
               </p>
             </div>
-            <MenuTabs />
+            {tabs.length > 0 ? (
+              <MenuTabs tabs={tabs} />
+            ) : (
+              <p className="serif">{UPDATING}</p>
+            )}
           </div>
         </section>
 
@@ -186,9 +220,11 @@ export default function Home() {
                 Rezervácie prijímame 30 dní dopredu. Pre skupiny nad 8 osôb a súkromné večere v
                 zadnej sále nám zavolajte.
               </p>
-              <div>
-                <a className="btn btn-outline" href="tel:+421902123456">Zavolať +421 902 123 456</a>
-              </div>
+              {phone && (
+                <div>
+                  <a className="btn btn-outline" href={phoneHref(phone)}>Zavolať {phone}</a>
+                </div>
+              )}
             </div>
             <ReservationForm />
           </div>
@@ -200,38 +236,61 @@ export default function Home() {
             <span className="label" style={{ display: "block", marginBottom: 20 }}>05 — Návšteva</span>
             <div className="visit">
               <div>
-                <h3 className="display" style={{ fontSize: "clamp(32px, 4vw, 48px)" }}>
-                  Panská 14, Bratislava
-                </h3>
-                <p className="serif" style={{ color: "var(--ink)", maxWidth: 420 }}>
-                  Päť minút pešo od Michalskej brány. Parkovanie v garáži Kamenné námestie, MHD zastávka
-                  Most SNP.
-                </p>
+                {address.length > 0 ? (
+                  <h3 className="display" style={{ fontSize: "clamp(32px, 4vw, 48px)" }}>
+                    {address.join(", ")}
+                  </h3>
+                ) : (
+                  <p className="serif" style={{ color: "var(--ink)", maxWidth: 420 }}>{UPDATING}</p>
+                )}
+                {settings?.description && (
+                  <p className="serif" style={{ color: "var(--ink)", maxWidth: 420 }}>
+                    {settings.description}
+                  </p>
+                )}
               </div>
               <div>
                 <h3 className="label" style={{ color: "var(--ink)" }}>Otváracie hodiny</h3>
-                <table className="hours">
-                  <tbody>
-                    {hours.map(([d, h]) => (
-                      <tr key={d}>
-                        <td>{d}</td>
-                        <td>{h}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                {hours.length > 0 ? (
+                  <table className="hours">
+                    <tbody>
+                      {hours.map(({ label, value }) => (
+                        <tr key={label}>
+                          <td>{label}</td>
+                          <td>{value}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p>{UPDATING}</p>
+                )}
               </div>
               <div>
                 <h3 className="label" style={{ color: "var(--ink)" }}>Kontakt</h3>
-                <address>
-                  <a className="link" href="tel:+421902123456">+421 902 123 456</a>
-                  <br />
-                  <a className="link" href="mailto:stol@kvarta.sk">stol@kvarta.sk</a>
-                  <br />
-                  <a className="link accent" href="https://maps.google.com/?q=Panská+14+Bratislava" target="_blank" rel="noreferrer">
-                    Otvoriť v mapách ↗
-                  </a>
-                </address>
+                {phone || email || map ? (
+                  <address>
+                    {phone && (
+                      <>
+                        <a className="link" href={phoneHref(phone)}>{phone}</a>
+                        <br />
+                      </>
+                    )}
+                    {email && (
+                      <>
+                        <a className="link" href={`mailto:${email}`}>{email}</a>
+                        <br />
+                      </>
+                    )}
+                    {map && (
+                      <a className="link accent" href={map} target="_blank" rel="noreferrer">
+                        Otvoriť v mapách ↗
+                      </a>
+                    )}
+                  </address>
+                ) : (
+                  <p>{UPDATING}</p>
+                )}
               </div>
             </div>
           </div>
@@ -256,14 +315,14 @@ export default function Home() {
             </nav>
             <nav className="footer-col" aria-label="Pätička — sledujte nás">
               <span className="label">Sledujte nás</span>
-              <a href="#">Instagram</a>
-              <a href="#">Facebook</a>
+              {settings?.instagram && <a href={settings.instagram} target="_blank" rel="noreferrer">Instagram</a>}
+              {settings?.facebook && <a href={settings.facebook} target="_blank" rel="noreferrer">Facebook</a>}
               <a href="#">Darčekové poukážky</a>
             </nav>
           </div>
           <div className="footer-inner">
             <span className="label">© 2026 Kvarta · Demo projekt</span>
-            <span className="label">Panská 14 · Bratislava</span>
+            {address.length > 0 && <span className="label">{address.join(" · ")}</span>}
           </div>
         </div>
       </footer>

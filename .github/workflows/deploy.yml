@@ -1,8 +1,8 @@
 name: Deploy to GitHub Pages
 
+# VYPNUTÉ: web sa presúva na Vercel (serverový build s ISR, bez statického exportu do ./out).
+# Automatické spúšťanie pri push je vypnuté; workflow zmazať po úspešnom nasadení na Vercel.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
